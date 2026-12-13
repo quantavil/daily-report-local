@@ -6,11 +6,11 @@ import { join } from 'node:path';
 import { field_kind, type ExportMap } from './excel/export-map';
 import { read_sheets } from './excel/read';
 import { write_report, type Sheet } from './excel/report';
-import { gatepass_identity, parse_gatepass, parse_sbcopy } from './gatepass/parse';
+import { extract_layout, gatepass_identity_layout, parse_gatepass, parse_layout, parse_sbcopy } from './gatepass/parse';
 import { GmailError, type BillMail } from './gmail';
 import { month_end, NotReady, type EcopyRecord, type IcegateClient } from './icegate/client';
 import { BILL_FIELDS, is_typed, typed_field, type BillField } from './icegate/schemas';
-import { agent_address, bill_identity, DERIVED_LCL, excel_date, fy_of, job_tokens, own_job_of, parse_date, plausible_sb_date, sb_number, stuffing_of } from './rules';
+import { agent_address, bill_identity, CANCELLED_STATUS, DERIVED_LCL, excel_date, fy_of, job_tokens, own_job_of, parse_date, plausible_sb_date, sb_number, STALE_EXAM_DAYS, STALE_EXAM_STATUS, stuffing_of } from './rules';
 import { apply_iec_names, clean, DataError, fill_bill, fill_containers, fill_invoices, fill_notes_from_mail, gaps, mail_checked, get_bill, list_bills, note_key, notes_of, set_notes, snapshot_notes, list_containers, lcl_key, list_invoices, set_iec_name, shared_containers, stamp, status_of, written_notes, type Bill, type BillKey, type BillRef, type Db } from './store/db';
 
 export type RowStatus = 'Success' | 'Partial' | 'Cancelled' | 'Manual' | 'Not found' | 'Error';
@@ -66,9 +66,9 @@ async function placeholder_bill(db: Db, r: Record<string, string | null | undefi
   if (db.query('SELECT 1 FROM bills WHERE sb_no = ? AND port_code = ?').get(listed.sb_no, listed.port_code)) return null; // already created, by Job Status or an earlier run
   for await (const candidate of gmail({ ...listed, sb_date: parse_date(r.jobDate!) })) {
     try {
-      const named = gatepass_identity(candidate), k = bill_identity(named.sb_no, named.sb_date, named.port_code);
+      const pages = extract_layout(candidate), named = gatepass_identity_layout(pages), k = bill_identity(named.sb_no, named.sb_date, named.port_code);
       if (k.sb_no !== listed.sb_no || k.port_code !== listed.port_code || !plausible_sb_date(k.sb_date, r.jobDate!)) continue;
-      parse_gatepass(candidate, k);
+      parse_layout(pages, k);
       fill_bill(db, k, {}); await keep_pdf(keep, k, candidate);
       return k;
     } catch { /* Try the next attachment. */ }
@@ -176,8 +176,8 @@ async function work(db: Db, client: IcegateClient | null, k: BillKey, keep: stri
       try { gatepassResult = await gatepass(db, client, k, keep, gmail, !!get_bill(db, k)?.leo_date); if (gatepassResult === 'unavailable') notes.push('no matching gatepass'); }
       catch (error) { gatepassResult = error instanceof NotReady ? 'unavailable' : 'error'; if (error instanceof NotReady) notes.push('gatepass not ready'); else if (error instanceof GmailError) notes.push(error.message); else errors.push(`gatepass: ${message(error)}`); }
     }
-    const names = status_of(db, k) !== 'Cancelled' && wants(gaps(db, k), 'iec', 'exporter');
-    if (known && status_of(db, k) !== 'Manual' && (names || !get_bill(db, k)?.sb_job_no)) { // the gatepass is preferred for IEC and exporter; the SB e-copy listing supplies the job counter
+    const post = status_of(db, k), names = post !== 'Cancelled' && wants(gaps(db, k), 'iec', 'exporter');
+    if (known && post !== 'Cancelled' && post !== 'Manual' && (names || !get_bill(db, k)?.sb_job_no)) { // the gatepass is preferred for IEC and exporter; the SB e-copy listing supplies the job counter
       try { if (!(await sbcopy(db, client, k, names))) notes.push('no SB e-copy'); }
       catch (error) { if (error instanceof NotReady) notes.push('SB e-copy not ready'); else errors.push(`SB e-copy: ${message(error)}`); }
     }
@@ -186,14 +186,18 @@ async function work(db: Db, client: IcegateClient | null, k: BillKey, keep: stri
   if (status === 'Cancelled') return { status, detail: 'Classified as cancelled from portal status', gatepass: gatepassResult };
   const missing = gaps(db, k);
   if (status === 'Manual') return { status, detail: `closed by hand; missing: ${missing.join(', ')}`, gatepass: gatepassResult };
-  if (!missing.length) return { status: 'Success', detail: 'All fields filled', gatepass: gatepassResult };
   if (errors.length) return { status: 'Error', detail: errors.join('; '), gatepass: gatepassResult };
+  if (!missing.length) return { status: 'Success', detail: 'All fields filled', gatepass: gatepassResult };
   if (status === 'Not found') return { status, detail: 'Not known to the portal' };
   return { status: 'Partial', detail: [`missing: ${missing.join(', ')}`, ...notes].join('; '), gatepass: gatepassResult };
 }
 
-/** Bills that can still gain something: not complete, cancelled or closed by hand, unless the run is forced. A bill without its SB job counter is also revisited, except one closed by hand. */
-const pending = (db: Db, b: Bill, force = false) => { const s = status_of(db, b); return force || (s !== 'Success' && s !== 'Cancelled' && s !== 'Manual') || (s !== 'Manual' && !b.sb_job_no); };
+/** Stale exam queue bills classified as cancelled before any post-30-day enquiry get one confirmation check. */
+const stale_unconfirmed = (b: Bill, s: string) => s === 'Cancelled' && !CANCELLED_STATUS.test(b.curr_status ?? '') && STALE_EXAM_STATUS.test(b.curr_status ?? '')
+  && (!b.fetched_enquiry || Math.floor((Date.parse(b.fetched_enquiry.slice(0, 10)) - Date.parse(b.sb_date)) / 864e5) <= STALE_EXAM_DAYS);
+
+/** Bills that can still gain something: not complete, cancelled or closed by hand, unless the run is forced. A complete or partial bill without its SB job counter is also revisited. */
+const pending = (db: Db, b: Bill, force = false) => { const s = status_of(db, b); return force || stale_unconfirmed(b, s) || (s !== 'Success' && s !== 'Cancelled' && s !== 'Manual') || (s !== 'Cancelled' && s !== 'Manual' && !b.sb_job_no); };
 
 export async function sync(db: Db, client: IcegateClient, o: SyncOptions): Promise<SyncResult> {
   const warnings = o.excel_only ? [] : await discover(db, client, o.from, o.to, o.gmail, o.gatepass_dir);

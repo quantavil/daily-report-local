@@ -249,11 +249,38 @@ describe('sync', () => {
     const db = open_db(':memory:'), client = fake({ jobStatus: async () => [], enquiry: async () => EMPTY, gatepassWindow: async () => [{ docNumber: '7546404', docDate: '07-10-2026', jobDate: '07-10-2026', location: 'INMBD6' }] });
     for (let i = 0; i < 2; i++) expect((await run(client, {}, db)).results[0]![1].status).toBe('Not found');
   });
-  test('a bill cancelled at the portal is never worked on', async () => {
-    const client = fake({ enquiry: async () => ({ ...EMPTY, sbDetailsModel: [{ jobNo: '1' }], currentStatusModel: [{ currStatus: 'SB is Cancelled' }] }) });
-    const { results } = await run(client);
-    expect(results[0]![1].status).toBe('Cancelled');
+  test('a bill cancelled at the portal is never worked on again even without sb_job_no', async () => {
+    const db = open_db(':memory:');
+    const client = fake({ enquiry: async () => ({ ...EMPTY, sbDetailsModel: [{ jobNo: '1' }], currentStatusModel: [{ currStatus: 'Purge after 30 days' }] }) });
+    const first = await run(client, {}, db);
+    expect(first.results[0]![1].status).toBe('Cancelled');
     expect(client.calls).not.toContain('search');
+    expect(client.calls).not.toContain('sbsearch');
+    const again = fake();
+    const second = await run(again, {}, db);
+    expect(second.results).toEqual([]);
+    expect(again.calls).not.toContain('enquiry');
+    expect(again.calls).not.toContain('sbsearch');
+  });
+  test('a stale exam bill checked before 30 days gets one post-30-day confirmation check', async () => {
+    const db = open_db(':memory:');
+    const oldBill = { sb_no: '7546404', sb_date: '2026-06-01', port_code: 'INMBD6' };
+    fill_bill(db, oldBill, { curr_status: 'TO BE MARKED', fetched_enquiry: '2026-06-15T00:00:00.000Z' });
+    let enquiries = 0;
+    const client = fake({ jobStatus: async () => [], enquiry: async () => { enquiries++; return { ...EMPTY, sbDetailsModel: [{ jobNo: '1' }], currentStatusModel: [{ currStatus: 'TO BE MARKED' }] }; } });
+    const first = await run(client, { from: '2026-06-01', to: '2026-06-30' }, db);
+    expect(first.results[0]![1].status).toBe('Cancelled');
+    expect(enquiries).toBe(1);
+    const again = fake({ jobStatus: async () => [] });
+    const second = await run(again, { from: '2026-06-01', to: '2026-06-30' }, db);
+    expect(second.results).toEqual([]);
+    expect(again.calls).not.toContain('enquiry');
+  });
+  test('an SB e-copy failure on a complete bill without sb_job_no is reported as Error', async () => {
+    const db = open_db(':memory:'); named(db);
+    await run(fake(), {}, db);
+    const { results } = await run(fake({ sbcopySearch: async () => { throw new IcegateError('504 timeout'); } }), {}, db);
+    expect(results[0]![1]).toMatchObject({ status: 'Error', detail: 'SB e-copy: 504 timeout' });
   });
   test('--excel never calls the portal and works from the database', async () => {
     const client = fake();

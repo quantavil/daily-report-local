@@ -24,7 +24,7 @@ function cell(ref: string, row: number, c: Cell | undefined, left: boolean): str
 /** Width fits the longest line (header included); long text columns read better left-aligned. */
 function widths(s: Sheet): { width: number; left: boolean }[] {
   return s.headers.map(h => {
-    const longest = Math.max(...s.rows.flatMap(r => r[h]?.value && !r[h]!.date ? r[h]!.value.split('\n').map(l => l.length) : [0]));
+    const longest = Math.max(0, ...s.rows.flatMap(r => r[h]?.value && !r[h]!.date ? r[h]!.value.split('\n').map(l => l.length) : []));
     return { width: Math.min(45, Math.max(12, h.length + 4, longest + 3)), left: longest > 20 };
   });
 }

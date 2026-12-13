@@ -40,6 +40,14 @@ describe('icegate client', () => {
     await client.gatepassSearch({ location: 'INMBD6', sb_no: '1', sb_date: '2026-04-01' });
     expect(await args()).toBe('ecopy search GATEPASS --from 2026-04-01 --to 2026-04-01 --json --no-journal');
   });
+  test('gatepass search reuses an already-fetched month window', async () => {
+    const { client, args } = await fake(`echo '[{"docNumber":"1","location":"INMBD6","irn":"a"}]'`);
+    await client.gatepassWindow('2026-03-01', '2026-03-31');
+    expect(await args()).toBe('ecopy search GATEPASS --from 2026-03-01 --to 2026-03-31 --json --no-journal');
+    const found = await client.gatepassSearch({ location: 'INMBD6', sb_no: '1', sb_date: '2026-03-05' });
+    expect(found.map(r => r.irn)).toEqual(['a']);
+    expect(await args()).toBe('ecopy search GATEPASS --from 2026-03-01 --to 2026-03-31 --json --no-journal');
+  });
   test('a gatepass window returns every record of the range, other ports included', async () => {
     const { client, args } = await fake(`echo '[{"docNumber":"1","location":"INMBD6"},{"docNumber":"2","location":"INHPI6"}]'`);
     expect((await client.gatepassWindow('2026-09-01', '2026-09-30')).map(r => r.docNumber)).toEqual(['1', '2']);

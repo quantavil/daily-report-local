@@ -54,23 +54,24 @@ const FIRST_MONTH = '2023-03-01';
 function showCheck(db: Db): void {
   let incomplete = 0, cancelled = 0, manual = 0;
   const bills = list_bills(db).sort((a, b) => a.sb_date.localeCompare(b.sb_date));
+  const counts = new Map<string, number>();
   for (const b of bills) {
     const status = status_of(db, b);
-    if (status === 'Cancelled') cancelled++;
-    if (status === 'Manual') manual++;
-    if (status === 'Success' || status === 'Cancelled' || status === 'Manual') continue;
+    if (status === 'Cancelled') { cancelled++; continue; }
+    if (status === 'Manual') { manual++; continue; }
+    if (status === 'Success') continue;
     incomplete++;
-    console.log(line(b, paint(STATUS_COLOR[status], status.padEnd(9)), `missing: ${gaps(db, b).join(', ')}`));
+    const missing = gaps(db, b);
+    for (const g of missing) counts.set(g, (counts.get(g) ?? 0) + 1);
+    console.log(line(b, paint(STATUS_COLOR[status], status.padEnd(9)), `missing: ${missing.join(', ')}`));
   }
-  const counts = new Map<string, number>();
-  for (const b of bills) if (!['Success', 'Cancelled', 'Manual'].includes(status_of(db, b))) for (const g of gaps(db, b)) counts.set(g, (counts.get(g) ?? 0) + 1);
   if (counts.size) console.log(`${tag('gaps')} ${[...counts].sort((a, b) => b[1] - a[1]).map(([g, n]) => `${g} ${n}`).join(' · ')}`);
   console.log(`${tag('check')} ${incomplete} incomplete · ${cancelled} cancelled · ${manual} manual · ${bills.length} bills`);
 }
 
 /** The month before the newest stored bill (late gatepasses and LEOs trail the bill date), or the portal's first month. */
 function default_from(db: Db): string {
-  const newest = list_bills(db)[0]?.sb_date;
+  const newest = (db.query('SELECT MAX(sb_date) AS d FROM bills').get() as { d: string | null })?.d;
   if (!newest) return FIRST_MONTH;
   const d = new Date(Date.UTC(+newest.slice(0, 4), +newest.slice(5, 7) - 2, 1));
   return d.toISOString().slice(0, 10) < FIRST_MONTH ? FIRST_MONTH : d.toISOString().slice(0, 10);

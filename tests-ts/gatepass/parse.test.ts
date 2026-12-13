@@ -32,6 +32,10 @@ describe('gatepass parsing', () => {
     const second = [span('1. UNKNOWN TABLE', 20, 20, 180), ...row('DEFU7654321', 'SEAL2', '20', 100)];
     expect(() => parse_layout(layout(first, second), bill)).toThrow('continuation');
   });
+  test('ignores normal declaration words and other-column values after a movement stop', () => {
+    const page = [...identity(), ...headers(), ...row('ABCU1234567', 'SEAL1', '40', 130), span('DECLARATION', 20, 160, 80), span('CUSTOMS', 20, 180, 60), span('BOLT12345678', 200, 180, 80)];
+    expect(parse_layout(layout(page), bill).containers).toEqual([{ container_no: 'ABCU1234567', size: '40', seal: 'SEAL1' }]);
+  });
   test('rejects a headerless stacked continuation', () => {
     const continuation = [span('DEFU7654321', 263, 40, 54), span('SEAL2', 120, 54, 56), span('20', 366, 54, 9)];
     expect(() => parse_layout(layout([...identity(), ...stackedHeaders()], continuation), bill)).toThrow('Headerless stacked');

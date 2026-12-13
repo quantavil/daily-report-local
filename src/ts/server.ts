@@ -47,7 +47,7 @@ function start(args: string[]) {
   const child = spawnCli(args);
   current.child = child;
   run = current;
-  void Promise.all([pump(child.stdout, current), pump(child.stderr, current), child.exited]).then(([, , code]) => { current.exitCode = code; current.running = false; });
+  void Promise.all([pump(child.stdout, current), pump(child.stderr, current), child.exited]).then(([, , code]) => { current.exitCode = code; current.running = false; current.child = undefined; });
 }
 
 const dataDir = () => process.env.DAILY_REPORT_DATA_DIR ?? join(ROOT, 'data');

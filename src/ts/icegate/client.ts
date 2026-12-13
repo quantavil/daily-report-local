@@ -73,8 +73,9 @@ export function command_client(env = process.env): IcegateClient {
     enquiry: b => json(Enquiry, ['enquiry', 'sb', '--location', b.location, '--sb-no', b.sb_no, '--sb-date', b.sb_date]),
     gatepassWindow: (from, to) => window(from, to),
     async gatepassSearch(b) {
-      const month = b.sb_date.slice(0, 7), whole = month_of.has(month);
-      return (await window(whole ? `${month}-01` : b.sb_date, whole ? month_end(month) : b.sb_date)).filter(r => r.docNumber === b.sb_no && r.location === b.location);
+      const month = b.sb_date.slice(0, 7), end = month_end(month);
+      const whole = month_of.has(month) || windows.has(`GATEPASS|${month}-01|${end}`);
+      return (await window(whole ? `${month}-01` : b.sb_date, whole ? end : b.sb_date)).filter(r => r.docNumber === b.sb_no && r.location === b.location);
     },
     async sbcopySearch(b) { return (await window(b.sb_date, b.sb_date, 'SB')).filter(r => r.docNumber === b.sb_no && r.location === b.location); },
     async ecopyDownload(record, output) {

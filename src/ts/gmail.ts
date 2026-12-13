@@ -39,7 +39,8 @@ function* pdf_parts(part: Part | undefined): Generator<Part> {
 export async function* gmail_gatepasses(bill: BillKey, run: Runner = gmail_runner()): AsyncGenerator<Uint8Array> {
   const year = Number(bill.sb_date.slice(0,4)) - (Number(bill.sb_date.slice(5,7)) < 4 ? 1 : 0);
   const base = `"${bill.sb_no}" has:attachment filename:pdf`;
-  const queries = [`${base} after:${year}/03/31 before:${year+1}/04/01`, `${base} after:${year+1}/03/31`];
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  const queries = [`${base} after:${year}/03/31 before:${year+1}/04/01`, ...(`${year+1}-04-01` <= today ? [`${base} after:${year+1}/03/31`] : [])];
   for (const q of queries) {
     let pageToken: string | undefined;
     do {

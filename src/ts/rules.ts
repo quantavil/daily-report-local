@@ -4,7 +4,7 @@ export const EXCEL_DATE_NUMBER_FORMAT = 'dd\\-mmm\\-yyyy';
 export const excel_serial = (iso: string): number => Date.parse(`${iso}T00:00:00Z`) / 86_400_000 + 25569;
 export function excel_date(cell: string): string {
   const text = cell.trim();
-  return /^\d+(?:\.\d+)?$/.test(text) && +text > 1 && +text < 2_958_466 ? new Date((Math.floor(+text) - 25569) * 86_400_000).toISOString().slice(0, 10) : parse_date(text);
+  return /^[1-9]\d*(?:\.\d+)?$/.test(text) && +text > 1 && +text < 2_958_466 ? new Date((Math.floor(+text) - 25569) * 86_400_000).toISOString().slice(0, 10) : parse_date(text);
 }
 /** Portal placeholders that mean "no value". */
 export const BLANK_VALUES = ['', '-', 'N.A.', 'N/A', 'NA', 'NONE', 'NULL'];
@@ -18,7 +18,7 @@ export function is_cancelled(bill: { curr_status?: string; leo_date?: string; sb
   const status = bill.curr_status ?? '';
   if (CANCELLED_STATUS.test(status)) return true;
   if (!bill.leo_date && STALE_EXAM_STATUS.test(status) && bill.sb_date) {
-    const age = (now.getTime() - Date.parse(bill.sb_date)) / 864e5;
+    const age = Math.floor((now.getTime() - Date.parse(bill.sb_date)) / 864e5);
     return age > STALE_EXAM_DAYS;
   }
   return false;
@@ -40,8 +40,7 @@ export const LABELS: Record<string,RegExp> = {
 };
 export const NUMBERED_LABEL = /^\d+\s*\.\s*[A-Za-z]/, NUMBERED_PREFIX = /^\d+\s*[.,]$/;
 export const ROW_TOLERANCE=3, COLUMN_TOLERANCE=3, MAX_CELL_DEPTH=65, MAX_INLINE_GAP=25;
-export const CONTAINER_FIELDS = ['container_no','customs_seal','container_size'];
-export const CONTAINER_ATTRS = {container_no:'number',container_size:'size',customs_seal:'seal'} as const;
+export const CONTAINER_FIELDS = ['container_no','customs_seal','container_size'] as const;
 export const MOVEMENT_STOP = /^(?:\d+\s*\.\s*[A-Za-z]|DECLARATION|NOTE\b|SIGNATURE|PAGE\s+\d)/i;
 export const CELL_LEFT_MARGIN: Record<string,number> = {sb_no:12,sb_date:12,port_code:12,inv_no:40,sb_exporter:70};
 export const INLINE_VALUE_FIELDS = new Set(['exporter','iec','facilitation','sb_no','sb_date','port_code',...CONTAINER_FIELDS]);
@@ -96,7 +95,7 @@ export function value_token(field:string,input:string): string|null {
  const text=input.trim(); if (BLANK_VALUES.includes(text.toUpperCase())) return null;
  if (field==='sb_date') return parse_date(text);
  if (field==='iec') { const m=text.match(IEC_WITH_BRANCH); if (!m) throw new Error('Invalid iec'); return m[1]!; } // the SB e-copy prints the branch code after the IEC ("2991000813 0")
- const checks:Record<string,RegExp>={sb_no:/^[0-9]{7}$/,port_code:/^[A-Z0-9]{6}$/,container_no:/^[A-Z0-9]{4,15}$/,container_size:/^(?:20|40|45|4410)\.?(?:\s*(?:FT|HC|GP|HQ|G1))?$/i,customs_seal:/^[A-Za-z0-9][A-Za-z0-9/.-]*$/};
+ const checks:Record<string,RegExp>={sb_no:/^[0-9]{7}$/,port_code:/^[A-Z0-9]{6}$/,container_no:/^[A-Z]{3,5}[0-9]{4,10}$/,container_size:/^(?:20|40|45|4410)\.?(?:\s*(?:FT|HC|GP|HQ|G1))?$/i,customs_seal:/^[A-Za-z0-9][A-Za-z0-9/.-]*$/};
  if (checks[field]&&!checks[field].test(text)) throw new Error(`Invalid ${field}: ${JSON.stringify(text)}`);
  return field==='container_size' ? (text.startsWith('4410') ? '40' : text.replace(/\.$/,'').match(/^(?:20|40|45)/)?.[0] ?? text) : field==='customs_seal' ? text.replace(/\./g,'') : text; // some gatepasses print the size or seal with a trailing dot ("40.", "BOLT51634360.", "BOL.T51738219"; some print '4410' for a 40 ft box)
 }

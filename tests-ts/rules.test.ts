@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { agent_address, bill_identity, job_tokens, own_job_of, is_cancelled, label_matches, parse_date, stuffing_of, value_token } from '../src/ts/rules';
+import { agent_address, bill_identity, excel_date, job_tokens, own_job_of, is_cancelled, label_matches, parse_date, stuffing_of, value_token } from '../src/ts/rules';
 
 describe('Gmail evidence rules', () => {
   test('job tokens ignore the VIDE prefix when counting and keep case-insensitive matches', () => {
@@ -33,6 +33,8 @@ describe('ICEGATE policy', () => {
     expect(parse_date('07/10/2026')).toBe('2026-10-07');
     expect(parse_date('07 SEP 2026 00:09')).toBe('2026-09-07');
     expect(parse_date('07-Oct-26')).toBe('2026-10-07');
+    expect(excel_date('01012026')).toBe('2026-01-01');
+    expect(excel_date('46302')).toBe('2026-10-07');
     for (const bad of ['32/10/2026', '29/02/2023', '08/10-2026', 'soon']) expect(() => parse_date(bad)).toThrow();
   });
   test('bill identity needs seven SB digits, a date and a six-character port', () => {
@@ -51,6 +53,8 @@ describe('ICEGATE policy', () => {
     expect(value_token('customs_seal', 'N/A')).toBeNull();
     expect(() => value_token('customs_seal', 'BAD SEAL!')).toThrow();
     expect(() => value_token('container_no', 'ABC')).toThrow();
+    for (const nonBox of ['CUSTOMS', 'INMBD6', '7546404', '2026']) expect(() => value_token('container_no', nonBox)).toThrow();
+    expect(value_token('container_no', 'CIIPU5073814')).toBe('CIIPU5073814');
     expect(label_matches('container_no', '11. Container')).toBe(true);
   });
   test('cancellation policy recognises portal cancellations and stale exam queues without LEO', () => {
@@ -68,8 +72,10 @@ describe('ICEGATE policy', () => {
     // LEO check: if LEO date is present, it is NOT cancelled even if older than 30 days
     expect(is_cancelled({ curr_status: 'TO BE MARKED', sb_date: '2026-09-01', leo_date: '2026-09-02' }, now)).toBe(false);
 
-    // Fresh exam queue (<30 days) is NOT cancelled (active live shipment)
+    // Fresh exam queue (<=30 days) is NOT cancelled (active live shipment)
     expect(is_cancelled({ curr_status: 'TO BE MARKED', sb_date: '2026-10-25', leo_date: '' }, now)).toBe(false);
+    expect(is_cancelled({ curr_status: 'TO BE MARKED', sb_date: '2026-10-03', leo_date: '' }, now)).toBe(false);
+    expect(is_cancelled({ curr_status: 'TO BE MARKED', sb_date: '2026-10-02', leo_date: '' }, now)).toBe(true);
 
     // Other non-cancel statuses
     expect(is_cancelled({ curr_status: 'STUFF ALLOW', sb_date: '2026-09-01', leo_date: '2026-09-02' }, now)).toBe(false);

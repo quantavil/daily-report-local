@@ -4,10 +4,13 @@ import * as rules from '../rules';
 import type { LayoutPage, LayoutSpan } from '../models';
 import type { BillKey } from '../store/db';
 
+// Silence MuPDF C/WASM repair warnings on malformed Gmail attachments; parse failures still throw explicitly.
+mupdf.setLog({});
+
 export interface GatepassContainer { container_no: string; size: string; seal: string }
 type Box = [number, number, number, number];
-type ContainerField = keyof typeof rules.CONTAINER_ATTRS;
-const containerFields = rules.CONTAINER_FIELDS as ContainerField[];
+type ContainerField = (typeof rules.CONTAINER_FIELDS)[number];
+const containerFields = rules.CONTAINER_FIELDS;
 
 export function extract_layout(pdf: Uint8Array): LayoutPage[] {
   let doc: mupdf.Document;
@@ -130,9 +133,9 @@ function check_identity(pages: LayoutPage[], expected: BillKey): void {
   if (!headers.some(h => h.primary)) throw new Error('PDF primary identity header missing');
 }
 
-/** The shipping bill a gatepass PDF names, for a bill whose portal list date is a placeholder; every header must agree. */
-export function gatepass_identity(pdf: Uint8Array): BillKey {
-  const headers = header_identities(extract_layout(pdf));
+/** The shipping bill a gatepass layout names, for a bill whose portal list date is a placeholder; every header must agree. */
+export function gatepass_identity_layout(pages: LayoutPage[]): BillKey {
+  const headers = header_identities(pages);
   const one = (f: (typeof rules.IDENTITY_FIELDS)[number]) => {
     const found = new Set(headers.flatMap(h => f in h.values ? [h.values[f]] : []));
     if (found.size !== 1 || !found.values().next().value) throw new Error(`PDF names no single ${f}`);
@@ -141,6 +144,9 @@ export function gatepass_identity(pdf: Uint8Array): BillKey {
   if (!headers.some(h => h.primary)) throw new Error('PDF primary identity header missing');
   return { sb_no: one('sb_no'), sb_date: one('sb_date'), port_code: one('port_code') };
 }
+
+/** The shipping bill a gatepass PDF names, for a bill whose portal list date is a placeholder; every header must agree. */
+export function gatepass_identity(pdf: Uint8Array): BillKey { return gatepass_identity_layout(extract_layout(pdf)); }
 
 type Row = Record<ContainerField, string | null>;
 function stacked(page: LayoutPage, headers: Record<ContainerField, LayoutSpan[]>): Row[] {
@@ -193,7 +199,7 @@ function movement(pages: LayoutPage[]): Row[] {
     for (const s of [...page.spans].sort((a, b) => a.bbox[1] - b.bbox[1] || a.bbox[0] - b.bbox[0])) {
       if (s.bbox[1] < top) continue;
       if (rules.MOVEMENT_STOP.test(s.text)) {
-        if (page.spans.some(x => x.bbox[1] > s.bbox[1] && tokenOrNull('container_no', x.text) !== null)) throw new Error('Movement records occur after unsupported section boundary');
+        if (page.spans.some(x => x.bbox[1] > s.bbox[1] && Math.abs(x.bbox[0] - cols.container_no.bbox[0]) <= rules.COLUMN_TOLERANCE && tokenOrNull('container_no', x.text) !== null)) throw new Error('Movement records occur after unsupported section boundary');
         break;
       }
       const row = rows.find(r => Math.abs(r[0]!.bbox[1] - s.bbox[1]) <= rules.ROW_TOLERANCE);
