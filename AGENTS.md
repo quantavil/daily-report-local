@@ -2,21 +2,10 @@
 
 ## Browser profile guard
 
-- For browser research, use only the user's personal Cloak profile at
-  `/home/quantavil/Documents/ALWAYS-USE-PROFILE` with
-  `/home/quantavil/.local/bin/cloakbrowser-chrome`. Never start or use an
-  ephemeral or default browser profile.
-- Start the named `icegate-profile` session with both `--profile` and
-  `--executable-path` explicitly set on the first command. Before using the
-  session, verify the browser process has the personal `--user-data-dir`.
-  If it does not, stop, close that temporary session, and relaunch correctly.
-  Do not run a tab-list or other command that can start a session before the
-  explicitly configured launch. agent-browser silently relaunches with a temp
-  profile if the browser exits, so prefer launching `cloakbrowser-chrome` on the
-  personal profile with `--remote-debugging-port=9222` and attaching with
-  `agent-browser --cdp 9222`; re-verify `--user-data-dir` before every batch of
-  commands, not only at launch. Never open a non-logged-in profile. If the personal profile is unavailable or
-  signed out, stop and tell the user; never fall back to another profile.
+- For browser research use only the logged-in CloakBrowser profile:
+  `agent-browser --config ~/.agent-browser/cloak.json ...`, then
+  `agent-browser close` when finished. If it is unavailable or signed out, stop
+  and tell the user; never fall back to another browser or profile.
 
 Creates bills from ICEGATE into SQLite (`data/report.db`) with the `icegate` CLI, using
 Gmail as a read-only gatepass fallback, then regenerates `report.xlsx` from the database. SQLite is the product, Excel the residue:
